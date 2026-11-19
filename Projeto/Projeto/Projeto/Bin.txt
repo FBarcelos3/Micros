@@ -1,0 +1,45 @@
+QuemEsTu proc
+
+writenome:
+	push RCX
+	push RSI
+	sub rsp, 40
+	xor rcx, rcx
+
+	mov cl, byte ptr [rsi]
+	call putchar
+	or cl, cl
+	jz fim
+	inc rsi
+	jmp readnome
+
+readnome:
+	push RCX
+	push RDI
+	sub rsp, 40
+	xor rcx, rcx
+
+nextc:
+	call _getch
+	cmp al, 13
+	je fim
+	cmp al, 8
+	je backspace
+	mov byte ptr [rdi], al
+	inc rdi
+	or al, al
+	jz fim
+	jmp nextc
+
+backspace:
+	
+
+
+fim:
+	add rsp, 40
+	pop RDI
+	pop RCX
+	ret
+
+readnome endp
+end
