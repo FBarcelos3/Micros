@@ -37,17 +37,57 @@ ENDM
 
 	celulas dw 0
 	geracao dw 0
+	; Strings para printf
+	strTitle db "*********** JOGO DA VIDA ***********", 13, 10, 0
+	strGeracao db "Geracao: %.3d", 32, 32, 0
+	strCelulas db "Celulas: %.3d", 10,  0
+	strJogar db "Jogar", 10, 0
+	strCarregar db "Carregar", 10, 0
+	strGuardar db "Guardar", 10, 0
+	strTop5 db "Top 5", 10, 0
+	strCreditos db "Creditos", 10, 0
+	strSair db "Sair", 10, 0
 
-	strGeracao db 0, "Geracao: %d", 10, 0
-	strCelulas db 10, "Celulas: %d", 10, 0
+	;Butões do menu, Y, Xinicial, X final, Codigo do botão
+	menuButtons db 3, 10, 14 ,1; Jogar
+				db 4, 10, 17 ,2; Carregar
+				db 5, 10, 16, 3;Guardar
+				db 6, 10, 14, 4;Top5
+				db 7, 10, 17, 5;Creditos
+				db 8, 10, 13, 16;Sair
+				db 0FFh; Fim da tabela
 
 .code
 main proc
 	mov rdi, offset nome
-	call QuemEsTu
-	call menuJogo
+	call mainMenu
 	ret
 main endp
+
+mainMenu proc
+	push RDI
+	sub rsp, 40
+	mov rcx, offset strTitle
+	call printf
+	mov rcx, offset strJogar
+	call printf
+	mov rcx, offset strCarregar
+	call printf
+	mov rcx, offset strGuardar
+	call printf
+	mov rcx, offset strTop5
+	call printf
+	mov rcx, offset strCreditos
+	call printf
+	mov rcx, offset strSair
+	call printf
+
+
+
+	add rsp, 40
+	pop rdi
+	ret
+	mainMenu endp
 
 QuemEsTu proc
 	mov rsi, offset asknome
@@ -114,17 +154,18 @@ readnome endp
 menuJogo proc
 	push RDI
 	sub rsp, 40
+	xor rcx, rcx
 
 	mov rcx, offset strGeracao
-	mov edx, offset geracao
+	movzx edx, word ptr geracao
 	call printf 
+
 	mov rcx, offset strCelulas
-	mov edx, offset celulas
+	movzx edx, word ptr celulas
 	call printf
 
-	pop RDI
 	add rsp, 40
-
+	pop rdi
 	menuJogo endp
 ret
 

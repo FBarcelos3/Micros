@@ -1,9 +1,9 @@
 {
   "Version": 1,
-  "WorkspaceRootPath": "C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Projeto (2)\\Projeto\\Projeto\\",
+  "WorkspaceRootPath": "C:\\Users\\guigu\\Documents\\GitHub\\Micros\\Projeto\\Projeto\\",
   "Documents": [
     {
-      "AbsoluteMoniker": "D:0:0:{6783CFE8-75B3-4244-AB16-C7ADAE0834B4}|Projeto\\Projeto.vcxproj|C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Projeto (2)\\Projeto\\Projeto\\Projeto\\.asm||{8B382828-6202-11D1-8870-0000F87579D2}",
+      "AbsoluteMoniker": "D:0:0:{6783CFE8-75B3-4244-AB16-C7ADAE0834B4}|Projeto\\Projeto.vcxproj|C:\\Users\\guigu\\Documents\\GitHub\\Micros\\Projeto\\Projeto\\Projeto\\.asm||{8B382828-6202-11D1-8870-0000F87579D2}",
       "RelativeMoniker": "D:0:0:{6783CFE8-75B3-4244-AB16-C7ADAE0834B4}|Projeto\\Projeto.vcxproj|solutionrelative:Projeto\\.asm||{8B382828-6202-11D1-8870-0000F87579D2}"
     }
   ],
@@ -18,7 +18,7 @@
           "Children": [
             {
               "$type": "Bookmark",
-              "Name": "ST:0:0:{3ae79031-e1bc-11d0-8f78-00a0c9110057}"
+              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
             },
             {
               "$type": "Bookmark",
@@ -26,21 +26,20 @@
             },
             {
               "$type": "Bookmark",
-              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
+              "Name": "ST:0:0:{3ae79031-e1bc-11d0-8f78-00a0c9110057}"
             },
             {
               "$type": "Document",
               "DocumentIndex": 0,
               "Title": ".asm",
-              "DocumentMoniker": "C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Projeto (2)\\Projeto\\Projeto\\Projeto\\.asm",
+              "DocumentMoniker": "C:\\Users\\guigu\\Documents\\GitHub\\Micros\\Projeto\\Projeto\\Projeto\\.asm",
               "RelativeDocumentMoniker": "Projeto\\.asm",
-              "ToolTip": "C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Projeto (2)\\Projeto\\Projeto\\Projeto\\.asm",
+              "ToolTip": "C:\\Users\\guigu\\Documents\\GitHub\\Micros\\Projeto\\Projeto\\Projeto\\.asm",
               "RelativeToolTip": "Projeto\\.asm",
-              "ViewState": "AgIAABIAAAAAAAAAAAAAACEAAAAKAAAAAAAAAA==",
+              "ViewState": "AgIAAFQAAAAAAAAAAAAAAHIAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001001|",
               "WhenOpened": "2026-11-12T09:09:25.426Z",
-              "EditorCaption": "",
-              "OwnerCaption": "%3"
+              "EditorCaption": ""
             }
           ]
         }
