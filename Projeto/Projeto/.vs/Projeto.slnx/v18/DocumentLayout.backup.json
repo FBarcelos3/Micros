@@ -1,9 +1,9 @@
 {
   "Version": 1,
-  "WorkspaceRootPath": "C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Reposit\u00F3rio\\Micros\\Projeto\\Projeto\\",
+  "WorkspaceRootPath": "C:\\Users\\franc\\Faculdade\\AED\\Micros\\Projeto\\Projeto\\",
   "Documents": [
     {
-      "AbsoluteMoniker": "D:0:0:{6783CFE8-75B3-4244-AB16-C7ADAE0834B4}|Projeto\\Projeto.vcxproj|C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Reposit\u00F3rio\\Micros\\Projeto\\Projeto\\Projeto\\.asm||{8B382828-6202-11D1-8870-0000F87579D2}",
+      "AbsoluteMoniker": "D:0:0:{6783CFE8-75B3-4244-AB16-C7ADAE0834B4}|Projeto\\Projeto.vcxproj|C:\\Users\\franc\\Faculdade\\AED\\Micros\\Projeto\\Projeto\\Projeto\\.asm||{8B382828-6202-11D1-8870-0000F87579D2}",
       "RelativeMoniker": "D:0:0:{6783CFE8-75B3-4244-AB16-C7ADAE0834B4}|Projeto\\Projeto.vcxproj|solutionrelative:Projeto\\.asm||{8B382828-6202-11D1-8870-0000F87579D2}"
     },
     {
@@ -17,31 +17,20 @@
       "DocumentGroups": [
         {
           "DockedWidth": 200,
-          "SelectedChildIndex": 4,
+          "SelectedChildIndex": 1,
           "Children": [
-            {
-              "$type": "Bookmark",
-              "Name": "ST:0:0:{3ae79031-e1bc-11d0-8f78-00a0c9110057}"
-            },
-            {
-              "$type": "Bookmark",
-              "Name": "ST:1:0:{3ae79031-e1bc-11d0-8f78-00a0c9110057}"
-            },
-            {
-              "$type": "Bookmark",
-              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
-            },
             {
               "$type": "Document",
               "DocumentIndex": 1,
               "Title": "stdio.h",
               "DocumentMoniker": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt\\stdio.h",
-              "RelativeDocumentMoniker": "..\\..\\..\\..\\..\\..\\..\\..\\..\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt\\stdio.h",
+              "RelativeDocumentMoniker": "..\\..\\..\\..\\..\\..\\..\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt\\stdio.h",
               "ToolTip": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt\\stdio.h",
-              "RelativeToolTip": "..\\..\\..\\..\\..\\..\\..\\..\\..\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt\\stdio.h",
-              "ViewState": "AgIAAH0CAAAAAAAAAAArwIQCAAAAAAAAAAAAAA==",
+              "RelativeToolTip": "..\\..\\..\\..\\..\\..\\..\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt\\stdio.h",
+              "ViewState": "AgIAAGwCAAAAAAAAAAASwIQCAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000680|",
-              "WhenOpened": "2026-11-20T16:03:36.062Z",
+              "WhenOpened": "2026-11-21T12:40:17.991Z",
+              "IsPinned": true,
               "EditorCaption": "",
               "OwnerCaption": "stdio.h"
             },
@@ -49,15 +38,20 @@
               "$type": "Document",
               "DocumentIndex": 0,
               "Title": ".asm",
-              "DocumentMoniker": "C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Reposit\u00F3rio\\Micros\\Projeto\\Projeto\\Projeto\\.asm",
+              "DocumentMoniker": "C:\\Users\\franc\\Faculdade\\AED\\Micros\\Projeto\\Projeto\\Projeto\\.asm",
               "RelativeDocumentMoniker": "Projeto\\.asm",
-              "ToolTip": "C:\\Users\\franc\\Faculdade\\2\u00BAano\\Mcrp\\Reposit\u00F3rio\\Micros\\Projeto\\Projeto\\Projeto\\.asm",
+              "ToolTip": "C:\\Users\\franc\\Faculdade\\AED\\Micros\\Projeto\\Projeto\\Projeto\\.asm",
               "RelativeToolTip": "Projeto\\.asm",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAANoAAAAAAAAAAAAAAA==",
+              "ViewState": "AgIAAE8BAAAAAAAAAAAQwFUBAAAMAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001001|",
-              "WhenOpened": "2026-11-20T14:32:23.22Z",
+              "WhenOpened": "2026-11-21T12:33:42.969Z",
+              "IsPinned": true,
               "EditorCaption": "",
               "OwnerCaption": "%3"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
             }
           ]
         }

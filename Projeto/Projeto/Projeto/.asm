@@ -13,6 +13,7 @@ extern ReadConsoleInputA:proc
 
 extern exit:proc
 extern system:proc
+extern WaitForSingleObject:proc
 
 PROLOG MACRO
 		push rbp
@@ -102,8 +103,8 @@ ENDM
 	COLUNAS equ 40
 	dimMatriz equ LINHAS*COLUNAS
 
-	MatrizAtual db dimMatriz dup(0)
-	MatrizProx db dimMatriz dup(0)
+	matrizAtual db dimMatriz dup(0)
+	matrizProx db dimMatriz dup(0)
 
 	celviva db "o", 0
 	celmorta db ".", 0
@@ -131,7 +132,7 @@ IniciaConsola proc
 	ret
 IniciaConsola endp
 
-LerClique proc
+lerClique proc
 	sub rsp, 40
 	espera:
 		mov rcx, hIn
@@ -152,9 +153,9 @@ LerClique proc
 		add rsp, 40
 	
 	ret
-LerClique endp
+lerClique endp
 
-OpcaoEscolhida proc
+OpcaoEscolhidaMenu proc
 	sub edx, MENU_Prim_But				; EDX = opção (linha menos a do título)
 	jl fora								; clicou no título ou acima
 	cmp edx, MENU_Ult_But
@@ -168,7 +169,7 @@ OpcaoEscolhida proc
 	fora:
 		mov eax, -1
 	ret
-OpcaoEscolhida endp
+OpcaoEscolhidaMenu endp
 
 limpar_ecra proc
     sub rsp, 40							; Alinha a stack (obrigatório em x64 para chamadas C)
@@ -200,8 +201,8 @@ mainMenu proc
 	call IniciaConsola
 
 	espera:
-	call LerClique
-	call OpcaoEscolhida
+	call lerClique
+	call OpcaoEscolhidaMenu
 	test eax, eax
 	js espera							; -1: clicou fora, continua à espera
 
@@ -222,26 +223,34 @@ mainMenu proc
 		call limpar_ecra
 		mov word ptr geracao, 0
 		mov word ptr celulas, 0
-		call Jogo
+		call preJogo
 		call limpar_ecra
 		jmp mainMenu
 		ret
 	opCarregar:
 		mov rcx, offset strCarregar
-		call printf		
+		call printf	
+		call _getch
+		call limpar_ecra
+		jmp mainMenu
 		ret
 	opGuardar:
 		mov rcx, offset strGuardar
 		call printf
+		call _getch
+		call limpar_ecra
+		jmp mainMenu
 		ret
 	opTop5:
 		mov rcx, offset strTop5
 		call printf
+		call _getch
+		call limpar_ecra
+		jmp mainMenu
 		ret
 	opCreditos:
 		call limpar_ecra
 		call creditos
-		call _getch
 		call limpar_ecra
 		jmp mainMenu
 		ret
@@ -321,19 +330,45 @@ fim:
 readnome endp
 
 Jogo proc
-	call desenharMatriz
-	call _getch
+	
 ret
 Jogo endp
 
-desenharMatriz proc
-    push rbx
-    push rsi
-    push r12
-    push r13
-    sub rsp, 32
+;pre jogo, loop -> desenhar matriz -> ler clique -> ver se foi na primeira linha (iniciar ou sair) -> ver se foi nas posições de matriz -> se sim, transoformar . em o ou contrário -> loop
 
-    ; 1. Imprimir Cabeçalho (Geracao e Celulas)
+preJogo proc
+	sub rsp, 40
+
+	call IniciaConsola
+
+	ciclo:
+	call limpar_ecra
+	call desenharMatriz
+
+	call lerClique
+	call traduzirClique
+	call interacao
+
+	cmp eax, 1
+	je iniciarJogo
+	cmp eax, 2
+	je sair
+
+	jmp ciclo
+
+	iniciarJogo:
+		call jogo
+		add rsp, 40
+		ret
+
+	sair:
+		add rsp, 40
+		ret
+preJogo endp
+
+desenharMatriz proc
+    PROLOG
+
     mov rcx, offset strHeaderJogo
     movzx edx, word ptr geracao
     movzx r8d, word ptr celulas
@@ -359,13 +394,13 @@ loop_colunas:
 
     lea rcx, celviva            ; Imprimir 'o'
     call printf
-    jmp proximo_coluna
+    jmp proxima_coluna
 
 celulaMorta:
     lea rcx, celmorta           ; Imprimir '.'
     call printf
 
-proximo_coluna:
+proxima_coluna:
     inc rsi                     ; Avança para o próximo elemento na matriz
     inc r13
     jmp loop_colunas
@@ -378,13 +413,93 @@ fim_colunas:					; Quebra de linha no fim de cada linha da matriz
     jmp loop_linhas
 
 fim_desenhar:
-    add rsp, 32
-    pop r13
-    pop r12
-    pop rsi
+    EPILOG
+desenharMatriz endp
+
+traduzirClique proc
+    cmp edx, 0
+    je testa_botoes_topo
+
+    cmp edx, LINHAS
+    jg fora
+    cmp eax, COLUNAS
+    jge fora
+
+    ; Cálculo matemático do índice da matriz: ((Y - 1) * COLUNAS) + X
+    push rbx
+    movsxd rbx, edx             ; RBX = Y
+    dec rbx                     ; RBX = Y - 1
+    imul rbx, COLUNAS           ; RBX = (Y - 1) * COLUNAS
+    movsxd rax, eax             ; RAX = X
+    add rax, rbx                ; RAX = Índice final da matriz
     pop rbx
     ret
-desenharMatriz endp
+
+testa_botoes_topo:
+    ; "GERACAO: %.3d CELULAS: %.4d INICIAR SAIR"
+    cmp eax, 28
+    jb fora
+    cmp eax, 35
+    jle iniciar
+    
+    cmp eax, 36
+    jl fora
+    cmp eax, 40
+    jle sair
+    
+    jmp fora
+
+iniciar:
+    mov eax, -1
+    ret
+
+sair:
+    mov eax, -2                 ; Código para SAIR
+    ret
+
+fora:
+    mov eax, -3                 ; Código para fora
+    ret
+traduzirClique endp
+
+
+interacao proc		; y-> edx   x -> eax
+ 	cmp eax, -1
+	je iniciarJogo
+	cmp eax, -2
+	je sair
+	cmp eax, -3
+	je ignorar
+
+	push rsi
+	mov rsi, offset matrizAtual
+	xor byte ptr [rsi + rax], 1 ;inverte de 0 para 1 e de 1 para 0
+
+	cmp byte ptr [rsi + rax], 1
+	je celulaViva
+	dec dword ptr celulas
+	pop rsi
+	mov eax, 0
+	ret
+
+	celulaViva:
+	inc dword ptr celulas
+	pop rsi
+	mov eax, 0
+	ret
+
+	iniciarJogo:
+		mov eax, 1
+		ret
+	
+	ignorar:
+		mov eax, 0
+		ret
+
+	sair:
+		mov eax, 2
+	ret
+interacao endp
 
 creditos proc
 	sub rsp, 40
@@ -412,6 +527,11 @@ creditos proc
 	lea rdx, nomeGuil
 	lea r8, numGuil
 	call printf
+	
+	mov rcx, hIn                ; Handle da consola que já tens guardado
+    mov rdx, 10000              ; 10000 ms = 10 segundos
+    call WaitForSingleObject    ; Aguarda evento ou timeout
+	
 	add rsp, 40
 	ret
 creditos endp
