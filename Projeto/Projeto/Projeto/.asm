@@ -71,15 +71,6 @@ ENDM
 	strCreditos db "Creditos", 10, 0
 	strSair db "Sair", 10, 0
 
-	;Butões do menu, Y, Xinicial, X final, Codigo do botão
-	menuButtons db 3, 10, 14 ,1			; Jogar
-				db 4, 10, 17 ,2			; Carregar
-				db 5, 10, 16, 3			;Guardar
-				db 6, 10, 14, 4			;Top5
-				db 7, 10, 17, 5			;Creditos
-				db 8, 10, 13, 16		;Sair
-				db 0FFh					; Fim da tabela
-
 	menuLarg db 5, 8, 7, 5, 8, 4
 	MENU_Prim_But equ 1
 	MENU_Ult_But equ 6
@@ -329,21 +320,16 @@ fim:
 	ret
 readnome endp
 
-Jogo proc
-	
-ret
-Jogo endp
-
 ;pre jogo, loop -> desenhar matriz -> ler clique -> ver se foi na primeira linha (iniciar ou sair) -> ver se foi nas posições de matriz -> se sim, transoformar . em o ou contrário -> loop
 
 preJogo proc
 	sub rsp, 40
 
-	call IniciaConsola
-
 	ciclo:
 	call limpar_ecra
 	call desenharMatriz
+
+	call IniciaConsola
 
 	call lerClique
 	call traduzirClique
@@ -365,6 +351,11 @@ preJogo proc
 		add rsp, 40
 		ret
 preJogo endp
+
+Jogo proc
+	ret
+	
+jogo endp
 
 desenharMatriz proc
     PROLOG
