@@ -1,20 +1,19 @@
- includelib msvcrt.lib
- includelib ucrt.lib
- includelib legacy_stdio_definitions.lib
- includelib kernel32.lib
-
-extern putchar:proc
-extern _getch:proc
-extern printf:proc
+includelib kernel32.lib
 
 extern GetStdHandle:proc
 extern SetConsoleMode:proc
 extern ReadConsoleInputA:proc
-
-extern exit:proc
-extern system:proc
 extern WaitForSingleObject:proc
+extern GetTickCount:proc
+extern GetLocalTime:proc
+extern CreateFileA:proc
+extern ReadFile:proc
+extern WriteFile:proc
+extern CloseHandle:proc
+extern ExitProcess:proc
 
+; Prologo/epilogo para procedimentos que usam registos nao volateis.
+; 8 pushes + endereco de retorno = 72 bytes; 72 + 98h (152) = 224 = multiplo de 16
 PROLOG MACRO
 		push rbp
 		mov rbp, rsp
@@ -42,488 +41,581 @@ EPILOG MACRO
 ENDM
 
 .data
-	clsCmd db "cls", 0
-	
-	;CREDITOS --------------------------------
-	fmtLinha db "%s", 10, 0
-	fmtCred    db "%-24s%s", 10, 0
+	ESC				equ 1Bh
+	MODO_ENTRADA	equ 0098h			; EXTENDED(80h) + WINDOW(08h) + MOUSE(10h); sem QuickEdit/Line/Echo
+	MODO_SAIDA		equ 0007h			; PROCESSED + WRAP + VIRTUAL_TERMINAL
 
-	credTitulo db "++++++++++++ CREDITOS +++++++++++++", 0
-	credNomes  db "Nomes", 0
-	credNumero db "Numero", 0
+	hIn			dq 0
+	hOut		dq 0
+	inrec		db 20 dup(0)			; um INPUT_RECORD (20 bytes)
+	nlido		dd 0
+	escritos	dd 0
+	charBuf		db 0, 0
 
-	nomeFranc  db "Francisco Barcelos", 0
-	numFranc   db "74071", 0
-	nomeMaur   db "Mauricio Silva", 0
-	numMaur    db "74588", 0
-	nomeGuil   db "Guilherme Guerreiro", 0
-	numGuil    db "74047", 0
-	;----------------------------------------
+	; sequencias de escape (terminal virtual)
+	seqLimpa	db ESC, "[2J", ESC, "[H"
+	SEQLIMPA_LEN equ $ - seqLimpa
+	seqApaga	db 8, 32, 8				; recuar, apagar, recuar
 
-	;MENU------------------------------------
-	strTitle db "*********** JOGO DA VIDA ***********", 13, 10, 0
-	strGeracao db "Geracao: %.3d", 32, 32, 0
-	strCelulas db "Celulas: %.3d", 10,  0
-	strJogar db "Jogar", 10, 0
-	strCarregar db "Carregar", 10, 0
-	strGuardar db "Guardar", 10, 0
-	strTop5 db "Top 5", 10, 0
-	strCreditos db "Creditos", 10, 0
-	strSair db "Sair", 10, 0
+	; MENU -----------------------------------------------------------
+	strTitle	db "*********** JOGO DA VIDA ***********", 13, 10, 0
+	strJogar	db "Jogar", 13, 10, 0
+	strCarregar	db "Carregar", 13, 10, 0
+	strGuardar	db "Guardar", 13, 10, 0
+	strTop5		db "Top 5", 13, 10, 0
+	strCreditos	db "Creditos", 13, 10, 0
+	strSair		db "Sair", 13, 10, 0
 
-	menuLarg db 5, 8, 7, 5, 8, 4
+	menuLarg	db 5, 8, 7, 5, 8, 4
 	MENU_Prim_But equ 1
-	MENU_Ult_But equ 6
-	hIn    dq 0							; handle do teclado/rato
-	inrec  db 20 dup(0)					; um INPUT_RECORD (20 bytes)
-	nlido  dd 0							; nº de eventos lidos
-	;---------------------------------------
+	MENU_N_Opcoes equ 6
 
-	;QUEM ES TU--------------------------------
-	paragrafo db 13, 10, 0
-	nome db 100 dup(0)
-	asknome db "Nome do jogador: ", 0
-	;----------------------------------------
+	; CREDITOS (colunas pre-formatadas: nome ocupa 24 colunas) ---------
+	credTitulo	db "++++++++++++ CREDITOS +++++++++++++", 13, 10, 0
+	credNomes	db "Nomes", 19 dup(' '), "Numero", 13, 10, 0
+	credFranc	db "Francisco Barcelos", 6 dup(' '), "74071", 13, 10, 0
+	credMaur	db "Mauricio Silva", 10 dup(' '), "74588", 13, 10, 0
+	credGuil	db "Guilherme Guerreiro", 5 dup(' '), "74047", 13, 10, 0
 
-	;JOGO--------------------------------------
-	celulas dd 0
-	geracao dd 0
-	
-	;Matriz........
-	LINHAS equ 20
-	COLUNAS equ 40
-	dimMatriz equ LINHAS*COLUNAS
+	; NOME -------------------------------------------------------------
+	paragrafo	db 13, 10, 0
+	nome		db 100 dup(0)
+	asknome		db "Nome do jogador: ", 0
 
-	matrizAtual db dimMatriz dup(0)
-	matrizProx db dimMatriz dup(0)
+	; JOGO -------------------------------------------------------------
+	celulas		dd 0
+	geracao		dd 0
 
-	celviva db "o", 0
-	celmorta db ".", 0
+	LINHAS		equ 20
+	COLUNAS		equ 40
+	dimMatriz	equ LINHAS*COLUNAS
 
-	strHeaderJogo db "GERACAO: %.3d CELULAS: %.4d INICIAR SAIR", 10, 0
+	matrizAtual	db dimMatriz dup(0)
+	matrizProx	db dimMatriz dup(0)
+
+	; Cabecalho: "GERACAO: 000 CELULAS: 0000 INICIAR SAIR"
+	;             colunas: INICIAR = 27..33   SAIR = 35..38
+	strGer		db "GERACAO: ", 0
+	strCel		db " CELULAS: ", 0
+	strBotoes	db " INICIAR SAIR", 13, 10, 0
+	INICIAR_INI	equ 27
+	INICIAR_FIM	equ 33
+	SAIR_INI	equ 35
+	SAIR_FIM	equ 38
+
+	bufEcra		db 2048 dup(0)			; buffer onde se constroi o ecra do jogo
 
 .code
+;==============================================================================
+; Ponto de entrada (sem CRT: o linker usa /entry:main)
+; No arranque RSP = 8 (mod 16); sub 28h alinha a 16.
+;==============================================================================
 main proc
-	mov rdi, offset nome
+	sub rsp, 28h
+	call IniciaConsola
 	call mainMenu
-	ret
+	xor ecx, ecx
+	call ExitProcess
 main endp
 
-;_____________________________________________________________________________________________________________________________________
-
+;==============================================================================
+; CONSOLA
+;==============================================================================
 IniciaConsola proc
-	sub rsp, 40
-	mov rcx, -10						; STD_INPUT_HANDLE
+	sub rsp, 28h
+	mov ecx, -10						; STD_INPUT_HANDLE
 	call GetStdHandle
 	mov hIn, rax
-	mov rcx, rax
-	mov edx, 90h						; ENABLE_MOUSE_INPUT (10h) + ENABLE_EXTENDED_FLAGS (80h)
+	mov ecx, -11						; STD_OUTPUT_HANDLE
+	call GetStdHandle
+	mov hOut, rax
+
+	mov rcx, hIn
+	mov edx, MODO_ENTRADA
 	call SetConsoleMode
-	add rsp, 40
+	mov rcx, hOut
+	mov edx, MODO_SAIDA
+	call SetConsoleMode
+	add rsp, 28h
 	ret
 IniciaConsola endp
 
+; escreveBuf: RDX = buffer, R8 = numero de bytes -> escreve na consola
+escreveBuf proc
+	sub rsp, 28h
+	mov rcx, hOut
+	lea r9, escritos
+	mov qword ptr [rsp+20h], 0
+	call WriteFile
+	add rsp, 28h
+	ret
+escreveBuf endp
+
+; escreveStr: RSI = string terminada em 0 (RSI nao e alterado)
+escreveStr proc
+	sub rsp, 28h
+	mov rdx, rsi
+	xor r8d, r8d
+	contar:
+		cmp byte ptr [rsi+r8], 0
+		je fim
+		inc r8
+		jmp contar
+	fim:
+	call escreveBuf
+	add rsp, 28h
+	ret
+escreveStr endp
+
+; escreveChar: CL = caracter
+escreveChar proc
+	sub rsp, 28h
+	mov charBuf, cl
+	lea rdx, charBuf
+	mov r8d, 1
+	call escreveBuf
+	add rsp, 28h
+	ret
+escreveChar endp
+
+limpar_ecra proc
+	sub rsp, 28h
+	lea rdx, seqLimpa
+	mov r8d, SEQLIMPA_LEN
+	call escreveBuf
+	add rsp, 28h
+	ret
+limpar_ecra endp
+
+;==============================================================================
+; ENTRADA
+;==============================================================================
+; lerClique: espera clique esquerdo -> EAX = X (coluna), EDX = Y (linha)
 lerClique proc
-	sub rsp, 40
+	sub rsp, 28h
 	espera:
 		mov rcx, hIn
-		lea rdx, inrec					; onde o evento é guardado
-		mov r8d, 1						; ler 1 evento
+		lea rdx, inrec
+		mov r8d, 1
 		lea r9, nlido
-		call ReadConsoleInputA			; bloqueia até haver um evento
+		call ReadConsoleInputA			; bloqueia ate haver um evento
 
-		cmp word ptr inrec, 2			; EventType: 2 = evento do rato
+		cmp word ptr inrec, 2			; MOUSE_EVENT?
 		jne espera
-		test dword ptr inrec+8, 1		; botão esquerdo carregado?
+		cmp dword ptr inrec+16, 0		; 0 = clique real (nao movimento)
+		jne espera
+		test dword ptr inrec+8, 1		; botao esquerdo carregado?
 		jz espera
-		cmp dword ptr inrec+16, 0		; 0 = clique normal (não movimento nem duplo clique)
-		jne espera
 
 		movzx eax, word ptr inrec+4		; X
 		movzx edx, word ptr inrec+6		; Y
-		add rsp, 40
-	
+	add rsp, 28h
 	ret
 lerClique endp
 
+; lerTecla: espera uma tecla carregada com caracter ASCII -> EAX = caracter
+lerTecla proc
+	sub rsp, 28h
+	espera:
+		mov rcx, hIn
+		lea rdx, inrec
+		mov r8d, 1
+		lea r9, nlido
+		call ReadConsoleInputA
+		cmp word ptr inrec, 1			; KEY_EVENT?
+		jne espera
+		cmp dword ptr inrec+4, 0		; bKeyDown (ignora tecla libertada)
+		je espera
+		movzx eax, byte ptr inrec+14	; AsciiChar
+		test eax, eax
+		jz espera						; tecla sem caracter (shift, setas...)
+	add rsp, 28h
+	ret
+lerTecla endp
+
+; esperaTecla10s: espera qualquer tecla; volta passados 10 s sem tecla.
+; Usa a diferenca de GetTickCount, porque o rato tambem acorda a espera.
+esperaTecla10s proc
+	PROLOG
+	call GetTickCount
+	mov ebx, eax						; instante inicial
+	ciclo:
+		call GetTickCount
+		sub eax, ebx					; tempo decorrido (sem sinal)
+		cmp eax, 10000
+		jae fim
+		mov edx, 10000
+		sub edx, eax					; tempo que falta
+		mov rcx, hIn
+		call WaitForSingleObject
+		test eax, eax					; != 0 -> timeout
+		jnz fim
+
+		mov rcx, hIn
+		lea rdx, inrec
+		mov r8d, 1
+		lea r9, nlido
+		call ReadConsoleInputA
+		cmp word ptr inrec, 1
+		jne ciclo
+		cmp dword ptr inrec+4, 0
+		je ciclo
+	fim:
+	EPILOG
+esperaTecla10s endp
+
+;==============================================================================
+; MENU
+;==============================================================================
+desenhaMenu proc
+	sub rsp, 28h
+	lea rsi, strTitle
+	call escreveStr
+	lea rsi, strJogar
+	call escreveStr
+	lea rsi, strCarregar
+	call escreveStr
+	lea rsi, strGuardar
+	call escreveStr
+	lea rsi, strTop5
+	call escreveStr
+	lea rsi, strCreditos
+	call escreveStr
+	lea rsi, strSair
+	call escreveStr
+	add rsp, 28h
+	ret
+desenhaMenu endp
+
+; EAX = X, EDX = Y  ->  EAX = opcao (0..5) ou -1
 OpcaoEscolhidaMenu proc
-	sub edx, MENU_Prim_But				; EDX = opção (linha menos a do título)
-	jl fora								; clicou no título ou acima
-	cmp edx, MENU_Ult_But
-	jge fora							; clicou abaixo da última opção
+	sub edx, MENU_Prim_But				; EDX = opcao (linha menos a do titulo)
+	jl fora
+	cmp edx, MENU_N_Opcoes
+	jge fora
 	lea r8, menuLarg
-	movzx ecx, byte ptr [r8+rdx]		; largura do texto dessa opção
+	movzx ecx, byte ptr [r8+rdx]		; largura do texto dessa opcao
 	cmp eax, ecx
-	jge fora							; clicou à direita do texto
-	mov eax, edx						; devolve o número da opção
+	jge fora							; clicou a direita do texto
+	mov eax, edx
 	ret
 	fora:
 		mov eax, -1
 	ret
 OpcaoEscolhidaMenu endp
 
-limpar_ecra proc
-    sub rsp, 40							; Alinha a stack (obrigatório em x64 para chamadas C)
-    lea rcx, clsCmd						; Carrega o endereço da string "cls" no registo RCX (ou push para x86)
-    call system							; Executa system("cls")
-    add rsp, 40							; Restaura a stack
-    ret
-limpar_ecra endp
-;_____________________________________________________________________________________________________________________________________
-
 mainMenu proc
-	push RDI
-	sub rsp, 40
-	mov rcx, offset strTitle
-	call printf
-	mov rcx, offset strJogar
-	call printf
-	mov rcx, offset strCarregar
-	call printf
-	mov rcx, offset strGuardar
-	call printf
-	mov rcx, offset strTop5
-	call printf
-	mov rcx, offset strCreditos
-	call printf
-	mov rcx, offset strSair
-	call printf
-	
-	call IniciaConsola
-
+	sub rsp, 28h
+	menu:
+		call limpar_ecra
+		call desenhaMenu
 	espera:
-	call lerClique
-	call OpcaoEscolhidaMenu
-	test eax, eax
-	js espera							; -1: clicou fora, continua à espera
+		call lerClique
+		call OpcaoEscolhidaMenu
+		test eax, eax
+		js espera						; -1: clicou fora
 
-	cmp eax, 0
-	je opJogar
-	cmp eax, 1
-	je opCarregar
-	cmp eax, 2
-	je opGuardar
-	cmp eax, 3
-	je opTop5
-	cmp eax, 4
-	je opCreditos
-	jmp opSair
+		cmp eax, 0
+		je opJogar
+		cmp eax, 1
+		je opCarregar
+		cmp eax, 2
+		je opGuardar
+		cmp eax, 3
+		je opTop5
+		cmp eax, 4
+		je opCreditos
+		jmp opSair
 
 	opJogar:
 		call QuemEsTu
+		mov geracao, 0
+		mov celulas, 0
+		lea rdi, matrizAtual			; tabuleiro limpo
+		mov ecx, dimMatriz
+		xor eax, eax
+		rep stosb
 		call limpar_ecra
-		mov word ptr geracao, 0
-		mov word ptr celulas, 0
 		call preJogo
+		jmp menu
+	opCarregar:							; ainda por implementar
 		call limpar_ecra
-		jmp mainMenu
-		ret
-	opCarregar:
-		mov rcx, offset strCarregar
-		call printf	
-		call _getch
+		lea rsi, strCarregar
+		call escreveStr
+		call esperaTecla10s
+		jmp menu
+	opGuardar:							; ainda por implementar
 		call limpar_ecra
-		jmp mainMenu
-		ret
-	opGuardar:
-		mov rcx, offset strGuardar
-		call printf
-		call _getch
+		lea rsi, strGuardar
+		call escreveStr
+		call esperaTecla10s
+		jmp menu
+	opTop5:								; ainda por implementar
 		call limpar_ecra
-		jmp mainMenu
-		ret
-	opTop5:
-		mov rcx, offset strTop5
-		call printf
-		call _getch
-		call limpar_ecra
-		jmp mainMenu
-		ret
+		lea rsi, strTop5
+		call escreveStr
+		call esperaTecla10s
+		jmp menu
 	opCreditos:
 		call limpar_ecra
 		call creditos
-		call limpar_ecra
-		jmp mainMenu
-		ret
+		jmp menu
 	opSair:
-		add rsp, 40
-		pop rdi
-		xor rcx, rcx
-		call exit
-
-	add rsp, 40
-	pop rdi
-ret
+		xor ecx, ecx
+		call ExitProcess
 mainMenu endp
 
+;==============================================================================
+; NOME DO JOGADOR
+;==============================================================================
 QuemEsTu proc
-	sub rsp, 40
-	mov rsi, offset asknome
-	call texto
+	sub rsp, 28h
+	call limpar_ecra
+	lea rsi, asknome
+	call escreveStr
 	call readnome
-	add rsp, 40
+	add rsp, 28h
 	ret
 QuemEsTu endp
 
-texto proc
-	push RSI
-	sub rsp, 32
-
-nextc:
-    movzx rcx, byte ptr [rsi]
-    test cl, cl
-    jz fim
-    call putchar
-    inc rsi
-    jmp nextc
-fim:
-    add rsp, 32
-    pop RSI
-    ret
-texto endp
-
 readnome proc
-	push RDI
-	sub rsp, 32
-
-nextc:
-	call _getch
-	cmp al, 13              
-	je fim
-	cmp al, 8               
-	je apagar
-
-	mov byte ptr [rdi], al  
-	inc rdi
-	movzx rcx, al
-	call putchar            
-	jmp nextc
-
-apagar:
-	cmp rdi, [rsp+32]       
-	je nextc                
-	dec rdi                 
-	mov rcx, 8
-	call putchar            
-	mov rcx, 32
-	call putchar            
-	mov rcx, 8
-	call putchar            
-	jmp nextc
-
-fim:
-	mov rcx, offset paragrafo
-	call printf
-	mov byte ptr [rdi], 0
-	add rsp, 32
-	pop RDI                
-	ret
+	PROLOG
+	lea rbx, nome						; inicio do buffer
+	mov rdi, rbx						; posicao actual
+	nextc:
+		call lerTecla
+		cmp al, 13
+		je fim
+		cmp al, 8
+		je apagar
+		cmp al, 32
+		jb nextc						; ignora caracteres de controlo
+		lea rdx, [rbx+99]
+		cmp rdi, rdx
+		jae nextc						; buffer cheio
+		mov [rdi], al
+		inc rdi
+		mov cl, al
+		call escreveChar				; eco
+		jmp nextc
+	apagar:
+		cmp rdi, rbx
+		je nextc
+		dec rdi
+		lea rdx, seqApaga
+		mov r8d, 3
+		call escreveBuf
+		jmp nextc
+	fim:
+		mov byte ptr [rdi], 0
+		lea rsi, paragrafo
+		call escreveStr
+	EPILOG
 readnome endp
 
-;pre jogo, loop -> desenhar matriz -> ler clique -> ver se foi na primeira linha (iniciar ou sair) -> ver se foi nas posições de matriz -> se sim, transoformar . em o ou contrário -> loop
+;==============================================================================
+; AUXILIARES DE TEXTO
+;==============================================================================
+; copiaStr: copia a string em RSI para [RDI] (sem o 0); avanca RSI e RDI
+copiaStr proc
+	copia:
+		mov al, [rsi]
+		test al, al
+		jz fim
+		mov [rdi], al
+		inc rsi
+		inc rdi
+		jmp copia
+	fim:
+	ret
+copiaStr endp
 
+; numParaAscii: EAX = valor, ECX = numero de digitos, RDI = destino
+; escreve os digitos com zeros a esquerda e avanca RDI
+numParaAscii proc
+	lea r9, [rdi+rcx]					; fim do campo
+	mov r8, r9
+	mov r10d, 10
+	mov r11d, ecx
+	digito:
+		test r11d, r11d
+		jz fim
+		xor edx, edx
+		div r10d						; EAX = quociente, EDX = resto
+		add dl, '0'
+		dec r9
+		mov [r9], dl
+		dec r11d
+		jmp digito
+	fim:
+	mov rdi, r8
+	ret
+numParaAscii endp
+
+;==============================================================================
+; JOGO
+;==============================================================================
+; preJogo: desenhar -> ler clique -> traduzir -> interagir -> (iniciar | sair)
 preJogo proc
-	sub rsp, 40
-
+	sub rsp, 28h
 	ciclo:
-	call limpar_ecra
-	call desenharMatriz
+		call desenharMatriz
+		call lerClique
+		call traduzirClique
+		call interacao
 
-	call IniciaConsola
-
-	call lerClique
-	call traduzirClique
-	call interacao
-
-	cmp eax, 1
-	je iniciarJogo
-	cmp eax, 2
-	je sair
-
-	jmp ciclo
+		cmp eax, 1
+		je iniciarJogo
+		cmp eax, 2
+		je sair
+		jmp ciclo
 
 	iniciarJogo:
 		call jogo
-		add rsp, 40
-		ret
-
 	sair:
-		add rsp, 40
-		ret
+	add rsp, 28h
+	ret
 preJogo endp
 
-Jogo proc
+jogo proc
 	ret
-	
 jogo endp
 
+; desenharMatriz: constroi o ecra todo num buffer e escreve-o com um so WriteFile
 desenharMatriz proc
-    PROLOG
+	PROLOG
+	lea rdi, bufEcra
 
-    mov rcx, offset strHeaderJogo
-    movzx edx, word ptr geracao
-    movzx r8d, word ptr celulas
-    call printf
+	mov byte ptr [rdi], ESC				; ESC [ H -> cursor ao canto (sem piscar)
+	mov byte ptr [rdi+1], '['
+	mov byte ptr [rdi+2], 'H'
+	add rdi, 3
 
-    lea rsi, MatrizAtual
-    xor r12, r12                ; r12 = índice de linhas (0 até LINHAS-1)
+	lea rsi, strGer
+	call copiaStr
+	mov eax, geracao
+	mov ecx, 3
+	call numParaAscii
 
-loop_linhas:
-    cmp r12, LINHAS
-    jge fim_desenhar
+	lea rsi, strCel
+	call copiaStr
+	mov eax, celulas
+	mov ecx, 4
+	call numParaAscii
 
-    xor r13, r13                ; r13 = índice de colunas (0 até COLUNAS-1)
+	lea rsi, strBotoes
+	call copiaStr
 
-loop_colunas:
-    cmp r13, COLUNAS
-    jge fim_colunas
+	lea rsi, matrizAtual
+	mov r12d, LINHAS
+	loop_linhas:
+		mov r13d, COLUNAS
+		loop_colunas:
+			mov al, '.'
+			cmp byte ptr [rsi], 0
+			je morta
+			mov al, 'o'
+		morta:
+			mov [rdi], al
+			inc rdi
+			inc rsi
+			dec r13d
+			jnz loop_colunas
+		mov byte ptr [rdi], 13
+		mov byte ptr [rdi+1], 10
+		add rdi, 2
+		dec r12d
+		jnz loop_linhas
 
-    ; Verificar se a célula está viva ou morta
-    mov al, byte ptr [rsi]
-    cmp al, 0
-    je celulaMorta
-
-    lea rcx, celviva            ; Imprimir 'o'
-    call printf
-    jmp proxima_coluna
-
-celulaMorta:
-    lea rcx, celmorta           ; Imprimir '.'
-    call printf
-
-proxima_coluna:
-    inc rsi                     ; Avança para o próximo elemento na matriz
-    inc r13
-    jmp loop_colunas
-
-fim_colunas:					; Quebra de linha no fim de cada linha da matriz
-    mov rcx, 10                 ; '\n'
-    call putchar
-
-    inc r12
-    jmp loop_linhas
-
-fim_desenhar:
-    EPILOG
+	lea rdx, bufEcra
+	mov r8, rdi
+	sub r8, rdx							; numero de bytes a escrever
+	call escreveBuf
+	EPILOG
 desenharMatriz endp
 
+; EAX = X, EDX = Y -> EAX = indice na matriz | -1 INICIAR | -2 SAIR | -3 fora
 traduzirClique proc
-    cmp edx, 0
-    je testa_botoes_topo
+	test edx, edx
+	jz topo
+	cmp edx, LINHAS
+	ja fora
+	cmp eax, COLUNAS
+	jae fora
+	dec edx								; linha 1 do ecra = linha 0 da matriz
+	imul edx, edx, COLUNAS
+	add eax, edx						; indice = (Y-1)*COLUNAS + X
+	ret
 
-    cmp edx, LINHAS
-    jg fora
-    cmp eax, COLUNAS
-    jge fora
-
-    ; Cálculo matemático do índice da matriz: ((Y - 1) * COLUNAS) + X
-    push rbx
-    movsxd rbx, edx             ; RBX = Y
-    dec rbx                     ; RBX = Y - 1
-    imul rbx, COLUNAS           ; RBX = (Y - 1) * COLUNAS
-    movsxd rax, eax             ; RAX = X
-    add rax, rbx                ; RAX = Índice final da matriz
-    pop rbx
-    ret
-
-testa_botoes_topo:
-    ; "GERACAO: %.3d CELULAS: %.4d INICIAR SAIR"
-    cmp eax, 28
-    jb fora
-    cmp eax, 35
-    jle iniciar
-    
-    cmp eax, 36
-    jl fora
-    cmp eax, 40
-    jle sair
-    
-    jmp fora
-
-iniciar:
-    mov eax, -1
-    ret
-
-sair:
-    mov eax, -2                 ; Código para SAIR
-    ret
-
-fora:
-    mov eax, -3                 ; Código para fora
-    ret
+	topo:
+		cmp eax, INICIAR_INI
+		jb fora
+		cmp eax, INICIAR_FIM
+		jbe iniciar
+		cmp eax, SAIR_INI
+		jb fora
+		cmp eax, SAIR_FIM
+		jbe sair
+		jmp fora
+	iniciar:
+		mov eax, -1
+		ret
+	sair:
+		mov eax, -2
+		ret
+	fora:
+		mov eax, -3
+	ret
 traduzirClique endp
 
-
-interacao proc		; y-> edx   x -> eax
- 	cmp eax, -1
+; EAX = codigo de traduzirClique -> EAX = 0 continua | 1 iniciar | 2 sair
+interacao proc
+	cmp eax, -1
 	je iniciarJogo
 	cmp eax, -2
 	je sair
 	cmp eax, -3
 	je ignorar
 
-	push rsi
-	mov rsi, offset matrizAtual
-	xor byte ptr [rsi + rax], 1 ;inverte de 0 para 1 e de 1 para 0
-
-	cmp byte ptr [rsi + rax], 1
+	lea r8, matrizAtual
+	xor byte ptr [r8+rax], 1			; inverte a celula
+	cmp byte ptr [r8+rax], 1
 	je celulaViva
-	dec dword ptr celulas
-	pop rsi
-	mov eax, 0
+	dec celulas
+	xor eax, eax
 	ret
-
 	celulaViva:
-	inc dword ptr celulas
-	pop rsi
-	mov eax, 0
-	ret
-
+		inc celulas
+		xor eax, eax
+		ret
 	iniciarJogo:
 		mov eax, 1
 		ret
-	
 	ignorar:
-		mov eax, 0
+		xor eax, eax
 		ret
-
 	sair:
 		mov eax, 2
 	ret
 interacao endp
 
+;==============================================================================
+; CREDITOS
+;==============================================================================
 creditos proc
-	sub rsp, 40
-
-	lea rcx, fmtLinha
-	lea rdx, credTitulo
-	call printf
-
-	lea rcx, fmtCred
-	lea rdx, credNomes
-	lea r8, credNumero
-	call printf
-
-	lea rcx, fmtCred
-	lea rdx, nomeFranc
-	lea r8, numFranc
-	call printf
-
-	lea rcx, fmtCred
-	lea rdx, nomeMaur
-	lea r8, numMaur
-	call printf
-
-	lea rcx, fmtCred
-	lea rdx, nomeGuil
-	lea r8, numGuil
-	call printf
-	
-	mov rcx, hIn                ; Handle da consola que já tens guardado
-    mov rdx, 10000              ; 10000 ms = 10 segundos
-    call WaitForSingleObject    ; Aguarda evento ou timeout
-	
-	add rsp, 40
+	sub rsp, 28h
+	lea rsi, credTitulo
+	call escreveStr
+	lea rsi, credNomes
+	call escreveStr
+	lea rsi, credFranc
+	call escreveStr
+	lea rsi, credMaur
+	call escreveStr
+	lea rsi, credGuil
+	call escreveStr
+	call esperaTecla10s					; tecla ou 10 s -> volta ao menu
+	add rsp, 28h
 	ret
 creditos endp
 end

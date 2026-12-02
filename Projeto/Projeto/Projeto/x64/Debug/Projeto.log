@@ -1,3 +1,2 @@
 ﻿  Assembling .asm...
-legacy_stdio_wide_specifiers.lib(legacy_stdio_wide_specifiers.obj) : warning LNK4210: .CRT section exists; there may be unhandled static initializers or terminators
   Projeto.vcxproj -> C:\Users\franc\Faculdade\AED\Micros\Projeto\Projeto\x64\Debug\Projeto.exe
