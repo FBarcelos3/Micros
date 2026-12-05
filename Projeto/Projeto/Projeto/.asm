@@ -129,6 +129,18 @@ ENDM
 	top5Buf		db REG_LEN*TOP_MAX dup(0)
 	logBuf		db 256 dup(0)
 
+	; GUARDAR / CARREGAR -----------------------------------------------
+	GAM_LEN		equ 4+100+4+4+dimMatriz	; magic + nome + geracao + celulas + tabuleiro
+	temJogo		dd 0
+	gamBuf		db GAM_LEN dup(0)
+	nomeGam		db 160 dup(0)
+	nomeFich	db 128 dup(0)
+	strPedeFich	db "Nome do ficheiro: ", 0
+	strSemJogo	db "Nao ha nenhum jogo para guardar.", 13, 10, 0
+	strGuardado	db "Jogo guardado em: ", 0
+	strErroFich	db "Erro ao gravar o ficheiro.", 13, 10, 0
+	strErroLer	db "Ficheiro nao encontrado ou invalido.", 13, 10, 0
+
 .code
 ;==============================================================================
 ; Ponto de entrada (sem CRT: o linker usa /entry:main)
@@ -359,20 +371,20 @@ mainMenu proc
 		mov ecx, dimMatriz
 		xor eax, eax
 		rep stosb
+		mov temJogo, 1
 		call limpar_ecra
 		call preJogo
 		jmp menu
 	opCarregar:							; ainda por implementar
 		call limpar_ecra
-		lea rsi, strCarregar
-		call escreveStr
-		call esperaTecla10s
+		call carregarJogo
+		test eax, eax
+		jnz menu
+		call limpar_ecra
+		call preJogo
 		jmp menu
 	opGuardar:							; ainda por implementar
-		call limpar_ecra
-		lea rsi, strGuardar
-		call escreveStr
-		call esperaTecla10s
+		call guardarJogo
 		jmp menu
 	opTop5:								; ainda por implementar
 		call limpar_ecra
@@ -401,9 +413,20 @@ QuemEsTu proc
 QuemEsTu endp
 
 readnome proc
+	sub rsp, 28h
+	lea rdi, nome
+	mov edx, 99
+	call lerLinha
+	add rsp, 28h
+	ret
+readnome endp
+
+; lerLinha: RDI = buffer, EDX = maximo de caracteres. Le ate ENTER, com eco e BACKSPACE.
+lerLinha proc
 	PROLOG
-	lea rbx, nome						; inicio do buffer
-	mov rdi, rbx						; posicao actual
+	mov rbx, rdi						; inicio do buffer
+	mov r12d, edx
+	add r12, rbx						; r12 = limite do buffer
 	nextc:
 		call lerTecla
 		cmp al, 13
@@ -412,8 +435,7 @@ readnome proc
 		je apagar
 		cmp al, 32
 		jb nextc						; ignora caracteres de controlo
-		lea rdx, [rbx+99]
-		cmp rdi, rdx
+		cmp rdi, r12
 		jae nextc						; buffer cheio
 		mov [rdi], al
 		inc rdi
@@ -433,7 +455,7 @@ readnome proc
 		lea rsi, paragrafo
 		call escreveStr
 	EPILOG
-readnome endp
+lerLinha endp
 
 ;==============================================================================
 ; AUXILIARES DE TEXTO
@@ -734,6 +756,7 @@ interacao proc
 
 	lea r8, matrizAtual
 	xor byte ptr [r8+rax], 1			; inverte a celula
+	mov geracao, 0					; alterou celulas: reinicia as geracoes
 	cmp byte ptr [r8+rax], 1
 	je celulaViva
 	dec celulas
@@ -1091,5 +1114,214 @@ mostraTop5 proc
 	call esperaTecla10s
 	EPILOG
 mostraTop5 endp
+
+;==============================================================================
+; GUARDAR / CARREGAR  (ficheiro .GAM = dump binario do estado)
+;   offset   0  "GAM1"          (4 bytes, assinatura)
+;   offset   4  nome            (100 bytes)
+;   offset 104  geracao         (4 bytes)
+;   offset 108  celulas         (4 bytes)
+;   offset 112  tabuleiro       (LINHAS*COLUNAS bytes)
+;==============================================================================
+; montaGam: copia o estado actual para gamBuf
+montaGam proc
+	sub rsp, 28h
+	lea rdi, gamBuf
+	mov dword ptr [rdi], 314D4147h		; "GAM1"
+	lea rdi, gamBuf+4
+	lea rsi, nome
+	mov ecx, 100
+	rep movsb
+	mov eax, geracao
+	mov dword ptr gamBuf+104, eax
+	mov eax, celulas
+	mov dword ptr gamBuf+108, eax
+	lea rdi, gamBuf+112
+	lea rsi, matrizAtual
+	mov ecx, dimMatriz
+	rep movsb
+	add rsp, 28h
+	ret
+montaGam endp
+
+; montaNomeGam: nomeGam = NOME_AAAAMMDD_HHMMSS.GAM  (caracteres proibidos em nomes -> '_')
+montaNomeGam proc
+	PROLOG
+	lea rcx, tempoSys
+	call GetLocalTime
+	lea rsi, nome
+	lea rdi, nomeGam
+	san_loop:
+		mov al, [rsi]
+		test al, al
+		jz san_fim
+		cmp al, 32
+		jb san_troca
+		cmp al, '<'
+		je san_troca
+		cmp al, '>'
+		je san_troca
+		cmp al, ':'
+		je san_troca
+		cmp al, '"'
+		je san_troca
+		cmp al, '/'
+		je san_troca
+		cmp al, '\'
+		je san_troca
+		cmp al, '|'
+		je san_troca
+		cmp al, '?'
+		je san_troca
+		cmp al, '*'
+		jne san_poe
+	san_troca:
+		mov al, '_'
+	san_poe:
+		mov [rdi], al
+		inc rsi
+		inc rdi
+		jmp san_loop
+	san_fim:
+	mov byte ptr [rdi], '_'
+	inc rdi
+	movzx eax, word ptr tempoSys		; ano
+	mov ecx, 4
+	call numParaAscii
+	movzx eax, word ptr tempoSys+2		; mes
+	mov ecx, 2
+	call numParaAscii
+	movzx eax, word ptr tempoSys+6		; dia
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], '_'
+	inc rdi
+	movzx eax, word ptr tempoSys+8		; hora
+	mov ecx, 2
+	call numParaAscii
+	movzx eax, word ptr tempoSys+10		; minuto
+	mov ecx, 2
+	call numParaAscii
+	movzx eax, word ptr tempoSys+12		; segundo
+	mov ecx, 2
+	call numParaAscii
+	mov dword ptr [rdi], 4D41472Eh		; ".GAM"
+	mov byte ptr [rdi+4], 0
+	EPILOG
+montaNomeGam endp
+
+; guardarJogo: grava o estado actual em NOME_DATA_HORA.GAM e volta ao menu
+guardarJogo proc
+	PROLOG
+	call limpar_ecra
+	cmp temJogo, 0
+	jne tem
+	lea rsi, strSemJogo
+	call escreveStr
+	call esperaTecla10s
+	jmp sai
+	tem:
+	call montaGam
+	call montaNomeGam
+	lea rcx, nomeGam
+	mov edx, 40000000h					; GENERIC_WRITE
+	mov r8d, 2							; CREATE_ALWAYS
+	call abreFicheiro
+	cmp rax, -1
+	je erro
+	mov rbx, rax
+	mov rcx, rbx
+	lea rdx, gamBuf
+	mov r8d, GAM_LEN
+	call escreveFicheiro
+	mov r12d, eax
+	mov rcx, rbx
+	call CloseHandle					; fecha sempre
+	test r12d, r12d
+	jz erro
+	cmp escritos, GAM_LEN				; escreveu tudo?
+	jne erro
+	lea rsi, strGuardado
+	call escreveStr
+	lea rsi, nomeGam
+	call escreveStr
+	lea rsi, paragrafo
+	call escreveStr
+	call esperaTecla10s
+	jmp sai
+	erro:
+	lea rsi, strErroFich
+	call escreveStr
+	call esperaTecla10s
+	sai:
+	EPILOG
+guardarJogo endp
+
+; carregarJogo: pede o nome, carrega o estado. EAX = 0 ok | 1 falhou (ja mostrou erro)
+carregarJogo proc
+	PROLOG
+	lea rsi, strPedeFich
+	call escreveStr
+	lea rdi, nomeFich
+	mov edx, 120
+	call lerLinha
+
+	lea rcx, nomeFich
+	mov edx, 80000000h					; GENERIC_READ
+	mov r8d, 3							; OPEN_EXISTING
+	call abreFicheiro
+	cmp rax, -1
+	je falha
+	mov rbx, rax
+	mov rcx, rbx
+	lea rdx, gamBuf
+	mov r8d, GAM_LEN
+	call leFicheiro
+	mov r12d, eax
+	mov rcx, rbx
+	call CloseHandle
+	test r12d, r12d
+	jz falha
+	cmp lidosF, GAM_LEN					; ficheiro completo?
+	jne falha
+	cmp dword ptr gamBuf, 314D4147h		; assinatura "GAM1"?
+	jne falha
+
+	lea rsi, gamBuf+4
+	lea rdi, nome
+	mov ecx, 100
+	rep movsb
+	mov byte ptr nome+99, 0
+	mov eax, dword ptr gamBuf+104
+	mov geracao, eax
+	lea rsi, gamBuf+112
+	lea rdi, matrizAtual
+	mov ecx, dimMatriz
+	rep movsb
+
+	lea rsi, matrizAtual				; normaliza para 0/1 e recontaa celulas
+	mov ecx, dimMatriz
+	xor edx, edx
+	norm:
+		cmp byte ptr [rsi], 0
+		je norm_morta
+		mov byte ptr [rsi], 1
+		inc edx
+	norm_morta:
+		inc rsi
+		dec ecx
+		jnz norm
+	mov celulas, edx
+	mov temJogo, 1
+	xor eax, eax
+	jmp sai
+	falha:
+	lea rsi, strErroLer
+	call escreveStr
+	call esperaTecla10s
+	mov eax, 1
+	sai:
+	EPILOG
+carregarJogo endp
 
 end
