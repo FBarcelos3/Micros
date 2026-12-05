@@ -1257,6 +1257,31 @@ guardarJogo proc
 	EPILOG
 guardarJogo endp
 
+; acrescentaExt: se nomeFich nao terminar em .GAM (maiusculas ou minusculas), acrescenta-o
+acrescentaExt proc
+	lea rsi, nomeFich
+	mov rdi, rsi
+	ext_fim:							; procura o fim do texto
+		cmp byte ptr [rdi], 0
+		je ext_achou
+		inc rdi
+		jmp ext_fim
+	ext_achou:
+	mov rax, rdi
+	sub rax, rsi						; comprimento do nome
+	cmp rax, 4
+	jb ext_poe							; curto demais para ter extensao
+	mov eax, dword ptr [rdi-4]
+	or eax, 20202020h					; passa letras a minusculas
+	cmp eax, 6D61672Eh					; ".gam"
+	je ext_tem
+	ext_poe:
+	mov dword ptr [rdi], 4D41472Eh		; ".GAM"
+	mov byte ptr [rdi+4], 0
+	ext_tem:
+	ret
+acrescentaExt endp
+
 ; carregarJogo: pede o nome, carrega o estado. EAX = 0 ok | 1 falhou (ja mostrou erro)
 carregarJogo proc
 	PROLOG
@@ -1265,6 +1290,7 @@ carregarJogo proc
 	lea rdi, nomeFich
 	mov edx, 120
 	call lerLinha
+	call acrescentaExt					; aceita o nome com ou sem .GAM
 
 	lea rcx, nomeFich
 	mov edx, 80000000h					; GENERIC_READ
