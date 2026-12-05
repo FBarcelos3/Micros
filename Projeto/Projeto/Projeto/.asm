@@ -1,3 +1,16 @@
+<<<<<<< Updated upstream
+=======
+;==============================================================================
+; JOGO DA VIDA - versao sem C runtime (apenas kernel32)
+; Funcoes usadas: GetStdHandle, SetConsoleMode, ReadConsoleInputA,
+;                 WaitForSingleObject, GetTickCount, WriteFile, ExitProcess
+; (CreateFileA, ReadFile, CloseHandle, GetLocalTime ficam para Guardar/Carregar/
+;  Top5/log, que ainda nao estao implementados)
+;
+; Compilar:  ml64 /c jogo_da_vida.asm
+; Linkar:    link /subsystem:console /entry:main jogo_da_vida.obj kernel32.lib
+;==============================================================================
+>>>>>>> Stashed changes
 includelib kernel32.lib
 
 extern GetStdHandle:proc
@@ -102,6 +115,10 @@ ENDM
 	INICIAR_FIM	equ 33
 	SAIR_INI	equ 35
 	SAIR_FIM	equ 38
+<<<<<<< Updated upstream
+=======
+	strFim		db 13, 10, "FIM DO JOGO - prima uma tecla", 13, 10, 0
+>>>>>>> Stashed changes
 
 	bufEcra		db 2048 dup(0)			; buffer onde se constroi o ecra do jogo
 
@@ -477,10 +494,149 @@ preJogo proc
 	ret
 preJogo endp
 
+<<<<<<< Updated upstream
 jogo proc
 	ret
 jogo endp
 
+=======
+; jogo: ciclo das geracoes. Acorda no maximo de 50 em 50 ms para ouvir o rato,
+; e avanca uma geracao de 500 em 500 ms. Pára quando:
+;   - o utilizador clica em SAIR
+;   - nao ha celulas vivas
+;   - todas as celulas estao vivas
+jogo proc
+	PROLOG
+	call GetTickCount
+	mov ebx, eax						; instante da ultima geracao
+	ciclo:
+		cmp celulas, 0
+		je fimAuto
+		cmp celulas, dimMatriz
+		je fimAuto
+
+		mov rcx, hIn
+		mov edx, 50						; acorda ao fim de 50 ms no maximo
+		call WaitForSingleObject
+		test eax, eax					; 0 = ha um evento para ler
+		jnz sem_evento
+
+		mov rcx, hIn
+		lea rdx, inrec
+		mov r8d, 1
+		lea r9, nlido
+		call ReadConsoleInputA
+		cmp word ptr inrec, 2			; MOUSE_EVENT?
+		jne sem_evento
+		cmp dword ptr inrec+16, 0		; clique real
+		jne sem_evento
+		test dword ptr inrec+8, 1		; botao esquerdo
+		jz sem_evento
+		movzx eax, word ptr inrec+4		; X
+		movzx edx, word ptr inrec+6		; Y
+		test edx, edx					; so a linha do cabecalho interessa
+		jnz sem_evento
+		cmp eax, SAIR_INI
+		jb sem_evento
+		cmp eax, SAIR_FIM
+		jbe fimSair
+
+	sem_evento:
+		call GetTickCount
+		mov ecx, eax
+		sub ecx, ebx					; diferenca sem sinal (sobrevive ao wrap)
+		cmp ecx, 500
+		jb ciclo
+		mov ebx, eax					; novo instante
+		call novaGeracao
+		call desenharMatriz
+		jmp ciclo
+
+	fimAuto:
+		lea rsi, strFim					; mostra o resultado final
+		call escreveStr
+		call esperaTecla10s
+	fimSair:
+	EPILOG
+jogo endp
+
+; novaGeracao: aplica as regras de Conway a matrizAtual, guarda em matrizProx,
+; copia de volta e actualiza geracao e celulas. Bordas: fora do tabuleiro = morto.
+novaGeracao proc
+	PROLOG
+	xor r14d, r14d						; celulas vivas na nova geracao
+	xor r12d, r12d						; linha
+	nl_linhas:
+		xor r13d, r13d					; coluna
+	nl_colunas:
+		xor ebx, ebx					; vizinhos vivos
+		mov esi, -1						; dy
+	dy_loop:
+		mov edi, -1						; dx
+	dx_loop:
+		mov eax, esi
+		or eax, edi
+		jz prox_dx						; (0,0) e a propria celula
+		mov eax, r12d
+		add eax, esi					; linha do vizinho
+		cmp eax, LINHAS
+		jae prox_dx						; unsigned: apanha tambem o negativo
+		mov edx, r13d
+		add edx, edi					; coluna do vizinho
+		cmp edx, COLUNAS
+		jae prox_dx
+		imul eax, eax, COLUNAS
+		add eax, edx
+		lea r8, matrizAtual
+		movzx ecx, byte ptr [r8+rax]
+		add ebx, ecx
+	prox_dx:
+		inc edi
+		cmp edi, 1
+		jle dx_loop
+		inc esi
+		cmp esi, 1
+		jle dy_loop
+
+		mov eax, r12d					; indice da celula
+		imul eax, eax, COLUNAS
+		add eax, r13d
+		lea r8, matrizAtual
+		xor ecx, ecx					; ECX = estado novo (0 = morta)
+		cmp byte ptr [r8+rax], 0
+		jne esta_viva
+		cmp ebx, 3						; morta com 3 vizinhos nasce
+		jne gravar
+		mov ecx, 1
+		jmp gravar
+	esta_viva:
+		cmp ebx, 2						; viva com 2 ou 3 vizinhos sobrevive
+		je sobrevive
+		cmp ebx, 3
+		jne gravar
+	sobrevive:
+		mov ecx, 1
+	gravar:
+		lea r9, matrizProx
+		mov [r9+rax], cl
+		add r14d, ecx
+		inc r13d
+		cmp r13d, COLUNAS
+		jb nl_colunas
+		inc r12d
+		cmp r12d, LINHAS
+		jb nl_linhas
+
+	lea rsi, matrizProx					; matrizProx -> matrizAtual
+	lea rdi, matrizAtual
+	mov ecx, dimMatriz
+	rep movsb
+	mov celulas, r14d
+	inc geracao
+	EPILOG
+novaGeracao endp
+
+>>>>>>> Stashed changes
 ; desenharMatriz: constroi o ecra todo num buffer e escreve-o com um so WriteFile
 desenharMatriz proc
 	PROLOG

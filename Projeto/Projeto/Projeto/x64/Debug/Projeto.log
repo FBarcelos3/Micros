@@ -1,2 +1,6 @@
 ﻿  Assembling .asm...
+<<<<<<< Updated upstream
   Projeto.vcxproj -> C:\Users\franc\Faculdade\AED\Micros\Projeto\Projeto\x64\Debug\Projeto.exe
+=======
+  Projeto.vcxproj -> C:\Users\mauri\Documents\GitHub\Micros\Projeto\Projeto\x64\Debug\Projeto.exe
+>>>>>>> Stashed changes
