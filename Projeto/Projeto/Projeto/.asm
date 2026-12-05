@@ -1,5 +1,3 @@
-<<<<<<< Updated upstream
-=======
 ;==============================================================================
 ; JOGO DA VIDA - versao sem C runtime (apenas kernel32)
 ; Funcoes usadas: GetStdHandle, SetConsoleMode, ReadConsoleInputA,
@@ -10,7 +8,6 @@
 ; Compilar:  ml64 /c jogo_da_vida.asm
 ; Linkar:    link /subsystem:console /entry:main jogo_da_vida.obj kernel32.lib
 ;==============================================================================
->>>>>>> Stashed changes
 includelib kernel32.lib
 
 extern GetStdHandle:proc
@@ -115,12 +112,22 @@ ENDM
 	INICIAR_FIM	equ 33
 	SAIR_INI	equ 35
 	SAIR_FIM	equ 38
-<<<<<<< Updated upstream
-=======
 	strFim		db 13, 10, "FIM DO JOGO - prima uma tecla", 13, 10, 0
->>>>>>> Stashed changes
 
 	bufEcra		db 2048 dup(0)			; buffer onde se constroi o ecra do jogo
+
+	; TOP 5 / LOG ------------------------------------------------------
+	REG_LEN		equ 56					; tamanho de cada registo do TOP5.txt
+	TOP_MAX		equ 5
+	nomeTop5	db "TOP5.txt", 0
+	nomeLog		db "log.txt", 0
+	strTop5Cab	db "GERACAO CELULAS JOGADOR", 14 dup(' '), "DATA", 5 dup(' '), "HORA", 13, 10, 0
+	strSemTop	db "Ainda nao existem pontuacoes.", 13, 10, 0
+	tempoSys	dw 8 dup(0)				; SYSTEMTIME (16 bytes)
+	lidosF		dd 0
+	recNovo		db REG_LEN dup(0)
+	top5Buf		db REG_LEN*TOP_MAX dup(0)
+	logBuf		db 256 dup(0)
 
 .code
 ;==============================================================================
@@ -369,9 +376,7 @@ mainMenu proc
 		jmp menu
 	opTop5:								; ainda por implementar
 		call limpar_ecra
-		lea rsi, strTop5
-		call escreveStr
-		call esperaTecla10s
+		call mostraTop5
 		jmp menu
 	opCreditos:
 		call limpar_ecra
@@ -494,12 +499,6 @@ preJogo proc
 	ret
 preJogo endp
 
-<<<<<<< Updated upstream
-jogo proc
-	ret
-jogo endp
-
-=======
 ; jogo: ciclo das geracoes. Acorda no maximo de 50 em 50 ms para ouvir o rato,
 ; e avanca uma geracao de 500 em 500 ms. Pára quando:
 ;   - o utilizador clica em SAIR
@@ -557,6 +556,7 @@ jogo proc
 		call escreveStr
 		call esperaTecla10s
 	fimSair:
+		call fimJogo
 	EPILOG
 jogo endp
 
@@ -636,7 +636,6 @@ novaGeracao proc
 	EPILOG
 novaGeracao endp
 
->>>>>>> Stashed changes
 ; desenharMatriz: constroi o ecra todo num buffer e escreve-o com um so WriteFile
 desenharMatriz proc
 	PROLOG
@@ -774,4 +773,323 @@ creditos proc
 	add rsp, 28h
 	ret
 creditos endp
+;==============================================================================
+; FICHEIROS: TOP 5 E LOG
+;==============================================================================
+ESPACOS MACRO n
+	mov al, ' '
+	mov ecx, n
+	rep stosb
+ENDM
+
+; abreFicheiro: RCX = nome, EDX = acesso, R8D = disposicao -> RAX = handle (-1 = erro)
+abreFicheiro proc
+	sub rsp, 38h						; 32 de shadow + 24 para os args 5 a 7
+	mov qword ptr [rsp+20h], r8			; 5: disposicao
+	mov qword ptr [rsp+28h], 80h		; 6: FILE_ATTRIBUTE_NORMAL
+	mov qword ptr [rsp+30h], 0			; 7: sem template
+	xor r8d, r8d						; 3: sem partilha
+	xor r9d, r9d						; 4: sem seguranca
+	call CreateFileA
+	add rsp, 38h
+	ret
+abreFicheiro endp
+
+; escreveFicheiro: RCX = handle, RDX = buffer, R8 = nr de bytes -> EAX (0 = falhou)
+escreveFicheiro proc
+	sub rsp, 28h
+	lea r9, escritos
+	mov qword ptr [rsp+20h], 0
+	call WriteFile
+	add rsp, 28h
+	ret
+escreveFicheiro endp
+
+; leFicheiro: RCX = handle, RDX = buffer, R8 = max de bytes -> EAX (0 = falhou), lidosF = lidos
+leFicheiro proc
+	sub rsp, 28h
+	lea r9, lidosF
+	mov qword ptr [rsp+20h], 0
+	call ReadFile
+	add rsp, 28h
+	ret
+leFicheiro endp
+
+; registarLog: acrescenta a log.txt  AAAAMMDD:HHMMSS:NOME:GGG:CCCC
+registarLog proc
+	PROLOG
+	lea rcx, tempoSys
+	call GetLocalTime
+	lea rdi, logBuf
+
+	movzx eax, word ptr tempoSys		; ano
+	mov ecx, 4
+	call numParaAscii
+	movzx eax, word ptr tempoSys+2		; mes
+	mov ecx, 2
+	call numParaAscii
+	movzx eax, word ptr tempoSys+6		; dia
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], ':'
+	inc rdi
+	movzx eax, word ptr tempoSys+8		; hora
+	mov ecx, 2
+	call numParaAscii
+	movzx eax, word ptr tempoSys+10		; minuto
+	mov ecx, 2
+	call numParaAscii
+	movzx eax, word ptr tempoSys+12		; segundo
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], ':'
+	inc rdi
+	lea rsi, nome
+	call copiaStr
+	mov byte ptr [rdi], ':'
+	inc rdi
+	mov eax, geracao
+	mov ecx, 3
+	call numParaAscii
+	mov byte ptr [rdi], ':'
+	inc rdi
+	mov eax, celulas
+	mov ecx, 4
+	call numParaAscii
+	mov byte ptr [rdi], 13
+	mov byte ptr [rdi+1], 10
+	add rdi, 2
+	mov r12, rdi						; fim da linha
+
+	lea rcx, nomeLog
+	mov edx, 4							; FILE_APPEND_DATA
+	mov r8d, 4							; OPEN_ALWAYS
+	call abreFicheiro
+	cmp rax, -1
+	je fim
+	mov rbx, rax
+	mov rcx, rbx
+	lea rdx, logBuf
+	mov r8, r12
+	sub r8, rdx							; bytes a escrever
+	call escreveFicheiro
+	mov rcx, rbx
+	call CloseHandle
+	fim:
+	EPILOG
+registarLog endp
+
+; montaRegisto: constroi em recNovo a linha do Top 5 (REG_LEN bytes, com CRLF)
+;   GGG     CCCC    NOME(20) AA/MM/DD HH:MM:SS
+montaRegisto proc
+	PROLOG
+	lea rcx, tempoSys
+	call GetLocalTime
+	lea rdi, recNovo
+
+	mov eax, geracao
+	mov ecx, 3
+	call numParaAscii
+	ESPACOS 5
+	mov eax, celulas
+	mov ecx, 4
+	call numParaAscii
+	ESPACOS 4
+
+	lea rsi, nome						; nome com 20 colunas, completado com espacos
+	mov ecx, 20
+	copia:
+		mov al, ' '
+		cmp byte ptr [rsi], 0
+		je poe
+		mov al, [rsi]
+		inc rsi
+	poe:
+		mov [rdi], al
+		inc rdi
+		dec ecx
+		jnz copia
+	ESPACOS 1
+
+	movzx eax, word ptr tempoSys		; AA/MM/DD
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], '/'
+	inc rdi
+	movzx eax, word ptr tempoSys+2
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], '/'
+	inc rdi
+	movzx eax, word ptr tempoSys+6
+	mov ecx, 2
+	call numParaAscii
+	ESPACOS 1
+
+	movzx eax, word ptr tempoSys+8		; HH:MM:SS
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], ':'
+	inc rdi
+	movzx eax, word ptr tempoSys+10
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], ':'
+	inc rdi
+	movzx eax, word ptr tempoSys+12
+	mov ecx, 2
+	call numParaAscii
+	mov byte ptr [rdi], 13
+	mov byte ptr [rdi+1], 10
+	EPILOG
+montaRegisto endp
+
+; atualizaTop5: le TOP5.txt, insere o jogo actual se entrar nos 5 melhores
+; (ordenado por numero de celulas, decrescente) e volta a gravar o ficheiro.
+atualizaTop5 proc
+	PROLOG
+	call montaRegisto
+
+	xor r12d, r12d						; r12 = n de registos existentes
+	lea rcx, nomeTop5
+	mov edx, 80000000h					; GENERIC_READ
+	mov r8d, 3							; OPEN_EXISTING
+	call abreFicheiro
+	cmp rax, -1
+	je sem_ficheiro						; ainda nao existe: comeca vazio
+	mov rbx, rax
+	mov rcx, rbx
+	lea rdx, top5Buf
+	mov r8d, REG_LEN*TOP_MAX
+	call leFicheiro
+	test eax, eax
+	jz fecha_leitura
+	mov eax, lidosF
+	xor edx, edx
+	mov ecx, REG_LEN
+	div ecx
+	mov r12d, eax						; registos completos lidos
+	fecha_leitura:
+	mov rcx, rbx
+	call CloseHandle
+	sem_ficheiro:
+
+	xor r13d, r13d						; r13 = posicao de insercao
+	procura:
+		cmp r13d, r12d
+		jae achou
+		mov eax, r13d
+		imul eax, eax, REG_LEN
+		lea r8, top5Buf
+		mov ecx, [r8+rax+8]				; celulas do registo (4 digitos ASCII)
+		bswap ecx
+		lea r9, recNovo
+		mov edx, [r9+8]
+		bswap edx
+		cmp edx, ecx					; digitos com zeros: ordem lexicografica = numerica
+		ja achou						; o novo tem mais celulas
+		inc r13d
+		jmp procura
+	achou:
+	cmp r13d, TOP_MAX
+	jae fim								; nao entra no Top 5
+
+	mov r14d, r12d						; r14 = novo numero de registos
+	inc r14d
+	cmp r14d, TOP_MAX
+	jbe tamanho_ok
+	mov r14d, TOP_MAX
+	tamanho_ok:
+
+	mov r15d, r14d
+	dec r15d
+	desloca:							; empurra os registos para baixo
+		cmp r15d, r13d
+		jbe insere
+		mov eax, r15d
+		imul eax, eax, REG_LEN
+		lea rdi, top5Buf
+		add rdi, rax					; destino = registo i
+		lea rsi, [rdi-REG_LEN]			; origem  = registo i-1
+		mov ecx, REG_LEN
+		rep movsb
+		dec r15d
+		jmp desloca
+	insere:
+	mov eax, r13d
+	imul eax, eax, REG_LEN
+	lea rdi, top5Buf
+	add rdi, rax
+	lea rsi, recNovo
+	mov ecx, REG_LEN
+	rep movsb
+
+	lea rcx, nomeTop5
+	mov edx, 40000000h					; GENERIC_WRITE
+	mov r8d, 2							; CREATE_ALWAYS
+	call abreFicheiro
+	cmp rax, -1
+	je fim
+	mov rbx, rax
+	mov eax, r14d
+	imul eax, eax, REG_LEN
+	mov r8d, eax						; bytes a escrever
+	mov rcx, rbx
+	lea rdx, top5Buf
+	call escreveFicheiro
+	mov rcx, rbx
+	call CloseHandle
+	fim:
+	EPILOG
+atualizaTop5 endp
+
+; fimJogo: chamado quando o jogo acaba (SAIR ou paragem automatica)
+fimJogo proc
+	sub rsp, 28h
+	cmp celulas, 0						; sem celulas nao entra no Top 5
+	je so_log
+	call atualizaTop5
+	so_log:
+	call registarLog
+	add rsp, 28h
+	ret
+fimJogo endp
+
+; mostraTop5: mostra TOP5.txt e espera uma tecla (ou 10 s)
+mostraTop5 proc
+	PROLOG
+	lea rsi, strTop5Cab
+	call escreveStr
+	lea rcx, nomeTop5
+	mov edx, 80000000h
+	mov r8d, 3
+	call abreFicheiro
+	cmp rax, -1
+	je vazio
+	mov rbx, rax
+	mov rcx, rbx
+	lea rdx, top5Buf
+	mov r8d, REG_LEN*TOP_MAX
+	call leFicheiro
+	mov r12d, lidosF
+	test eax, eax
+	jnz fecha
+	xor r12d, r12d
+	fecha:
+	mov rcx, rbx
+	call CloseHandle
+	test r12d, r12d
+	jz vazio
+	lea rdx, top5Buf
+	mov r8d, r12d
+	call escreveBuf
+	jmp espera
+	vazio:
+	lea rsi, strSemTop
+	call escreveStr
+	espera:
+	call esperaTecla10s
+	EPILOG
+mostraTop5 endp
+
 end
