@@ -226,7 +226,7 @@ lerClique proc
 
 		cmp word ptr inrec, 2			; se é (2) houve um evento de rato
 		jne espera
-		cmp dword ptr inrec+16, 0		;  se é (2) houve um evento de rato
+		cmp dword ptr inrec+16, 0		;  tipo de evento = clique (0) ou movimento (1)
 		jne espera
 		test dword ptr inrec+8, 1		; botao esquerdo carregado?
 		jz espera
@@ -741,7 +741,7 @@ interacao proc
 	je iniciarJogo
 	cmp eax, -2
 	je sair
-	cmp eax, -3
+	cmp eax, -3	
 	je ignorar
 
 	lea r8, matrizAtual				; aponta direitamente para a celula clicada
@@ -974,7 +974,7 @@ atualizaTop5 proc
 	mov rcx, rbx
 	lea rdx, top5Buf
 	mov r8d, REG_LEN*TOP_MAX
-	call leFicheiro
+	call leFicheiro						;lê até 280 bytes (5 registos de 56 bytes cada)
 	test eax, eax
 	jz fecha_leitura
 	mov eax, lidosF
@@ -989,20 +989,20 @@ atualizaTop5 proc
 		xor r13d, r13d						; r13 = posicao de insercao
 	procura:
 		cmp r13d, r12d
-		jae achou
+		jae encontrou
 		mov eax, r13d
 		imul eax, eax, REG_LEN
 		lea r8, top5Buf
 		mov ecx, [r8+rax+8]				; celulas do registo (4 digitos ASCII)
 		bswap ecx
 		lea r9, recNovo
-		mov edx, [r9+8]
+		mov edx, [r9+8]					; celulas do novo registo
 		bswap edx
 		cmp edx, ecx					; digitos com zeros: ordem lexicografica = numerica
 		ja achou						; o novo tem mais celulas
 		inc r13d
 		jmp procura
-	achou:
+	encontrou:
 		cmp r13d, TOP_MAX
 	jae fim								; nao entra no Top 5
 
@@ -1141,9 +1141,9 @@ montaNomeGam proc
 	lea rdi, nomeGam
 	san_loop:
 		mov al, [rsi]
-		test al, al
-		jz san_fim
-		cmp al, 32
+		test al, al					;se é 0, string acabou
+		jz san_fim					;troca os caracteres proibidos por '_' e poe em nomeGam
+		cmp al, 32					
 		jb san_troca
 		cmp al, '<'
 		je san_troca
@@ -1165,7 +1165,7 @@ montaNomeGam proc
 		jne san_poe
 	san_troca:
 		mov al, '_'
-	san_poe:
+	san_poe:						;escreve caracter em nomeGam e avanca
 		mov [rdi], al
 		inc rsi
 		inc rdi
