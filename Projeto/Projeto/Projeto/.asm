@@ -1,13 +1,4 @@
-;==============================================================================
-; JOGO DA VIDA - versao sem C runtime (apenas kernel32)
-; Funcoes usadas: GetStdHandle, SetConsoleMode, ReadConsoleInputA,
-;                 WaitForSingleObject, GetTickCount, WriteFile, ExitProcess
-; (CreateFileA, ReadFile, CloseHandle, GetLocalTime ficam para Guardar/Carregar/
-;  Top5/log, que ainda nao estao implementados)
-;
-; Compilar:  ml64 /c jogo_da_vida.asm
-; Linkar:    link /subsystem:console /entry:main jogo_da_vida.obj kernel32.lib
-;==============================================================================
+
 includelib kernel32.lib
 
 extern GetStdHandle:proc
@@ -124,14 +115,14 @@ ENDM
 	strTop5Cab	db "GERACAO CELULAS JOGADOR", 14 dup(' '), "DATA", 5 dup(' '), "HORA", 13, 10, 0
 	strSemTop	db "Ainda nao existem pontuacoes.", 13, 10, 0
 	tempoSys	dw 8 dup(0)				; SYSTEMTIME (16 bytes)
-	lidosF		dd 0
+	lidosF		dd 0					; numero de bytes lidos pelo ReadFile
 	recNovo		db REG_LEN dup(0)
 	top5Buf		db REG_LEN*TOP_MAX dup(0)
 	logBuf		db 256 dup(0)
 
 	; GUARDAR / CARREGAR -----------------------------------------------
-	GAM_LEN		equ 4+100+4+4+dimMatriz	; magic + nome + geracao + celulas + tabuleiro
-	temJogo		dd 0
+	GAM_LEN		equ 4+100+4+4+dimMatriz	; tamanho do ficheiro de jogo .GAM, 912 bytes
+	temJogo		dd 0					; quando (1) tem jogo em memoria, (0) nao
 	gamBuf		db GAM_LEN dup(0)
 	nomeGam		db 160 dup(0)
 	nomeFich	db 128 dup(0)
@@ -142,10 +133,6 @@ ENDM
 	strErroLer	db "Ficheiro nao encontrado ou invalido.", 13, 10, 0
 
 .code
-;==============================================================================
-; Ponto de entrada (sem CRT: o linker usa /entry:main)
-; No arranque RSP = 8 (mod 16); sub 28h alinha a 16.
-;==============================================================================
 main proc
 	sub rsp, 28h
 	call IniciaConsola
@@ -154,9 +141,10 @@ main proc
 	call ExitProcess
 main endp
 
-;==============================================================================
+;==============================================================================================================
 ; CONSOLA
-;==============================================================================
+; obtem os handles de entrada e saida, e activa o modo de consola para receber eventos de rato e teclas
+;==============================================================================================================
 IniciaConsola proc
 	sub rsp, 28h
 	mov ecx, -10						; STD_INPUT_HANDLE
@@ -236,9 +224,9 @@ lerClique proc
 		lea r9, nlido
 		call ReadConsoleInputA			; bloqueia ate haver um evento
 
-		cmp word ptr inrec, 2			; MOUSE_EVENT?
+		cmp word ptr inrec, 2			; se é (2) houve um evento de rato
 		jne espera
-		cmp dword ptr inrec+16, 0		; 0 = clique real (nao movimento)
+		cmp dword ptr inrec+16, 0		;  se é (2) houve um evento de rato
 		jne espera
 		test dword ptr inrec+8, 1		; botao esquerdo carregado?
 		jz espera
@@ -258,16 +246,52 @@ lerTecla proc
 		mov r8d, 1
 		lea r9, nlido
 		call ReadConsoleInputA
-		cmp word ptr inrec, 1			; KEY_EVENT?
+		cmp word ptr inrec, 1			
 		jne espera
-		cmp dword ptr inrec+4, 0		; bKeyDown (ignora tecla libertada)
+		cmp dword ptr inrec+4, 0		; evita a tecla ser lida duas vezes (ignora tecla libertada)
 		je espera
-		movzx eax, byte ptr inrec+14	; AsciiChar
+		movzx eax, byte ptr inrec+14	; o caracter ASCII da tecla carregada
 		test eax, eax
 		jz espera						; tecla sem caracter (shift, setas...)
 	add rsp, 28h
 	ret
 lerTecla endp
+
+; lerLinha: RDI = buffer, EDX = maximo de caracteres. Le ate ENTER, com eco e BACKSPACE.
+lerLinha proc
+	PROLOG
+	mov rbx, rdi						; inicio do buffer
+	mov r12d, edx
+	add r12, rbx						; r12 = limite do buffer
+	nextc:
+		call lerTecla
+		cmp al, 13						; enter -> fim
+		je fim
+		cmp al, 8						; backspace -> apaga
+		je apagar
+		cmp al, 32
+		jb nextc						; ignora caracteres de controlo
+		cmp rdi, r12
+		jae nextc						; buffer cheio
+		mov [rdi], al
+		inc rdi
+		mov cl, al
+		call escreveChar				; eco
+		jmp nextc
+	apagar:
+		cmp rdi, rbx
+		je nextc
+		dec rdi
+		lea rdx, seqApaga
+		mov r8d, 3
+		call escreveBuf
+		jmp nextc
+	fim:
+		mov byte ptr [rdi], 0
+		lea rsi, paragrafo
+		call escreveStr
+	EPILOG
+lerLinha endp
 
 ; esperaTecla10s: espera qualquer tecla; volta passados 10 s sem tecla.
 ; Usa a diferenca de GetTickCount, porque o rato tambem acorda a espera.
@@ -283,7 +307,7 @@ esperaTecla10s proc
 		mov edx, 10000
 		sub edx, eax					; tempo que falta
 		mov rcx, hIn
-		call WaitForSingleObject
+		call WaitForSingleObject		; devolve 0 se ha evento, 258 se timeout
 		test eax, eax					; != 0 -> timeout
 		jnz fim
 
@@ -370,7 +394,7 @@ mainMenu proc
 		lea rdi, matrizAtual			; tabuleiro limpo
 		mov ecx, dimMatriz
 		xor eax, eax
-		rep stosb
+		rep stosb						;copia o byte al para [rdi] ecx vezes
 		mov temJogo, 1
 		call limpar_ecra
 		call preJogo
@@ -421,41 +445,6 @@ readnome proc
 	ret
 readnome endp
 
-; lerLinha: RDI = buffer, EDX = maximo de caracteres. Le ate ENTER, com eco e BACKSPACE.
-lerLinha proc
-	PROLOG
-	mov rbx, rdi						; inicio do buffer
-	mov r12d, edx
-	add r12, rbx						; r12 = limite do buffer
-	nextc:
-		call lerTecla
-		cmp al, 13
-		je fim
-		cmp al, 8
-		je apagar
-		cmp al, 32
-		jb nextc						; ignora caracteres de controlo
-		cmp rdi, r12
-		jae nextc						; buffer cheio
-		mov [rdi], al
-		inc rdi
-		mov cl, al
-		call escreveChar				; eco
-		jmp nextc
-	apagar:
-		cmp rdi, rbx
-		je nextc
-		dec rdi
-		lea rdx, seqApaga
-		mov r8d, 3
-		call escreveBuf
-		jmp nextc
-	fim:
-		mov byte ptr [rdi], 0
-		lea rsi, paragrafo
-		call escreveStr
-	EPILOG
-lerLinha endp
 
 ;==============================================================================
 ; AUXILIARES DE TEXTO
@@ -479,8 +468,8 @@ copiaStr endp
 numParaAscii proc
 	lea r9, [rdi+rcx]					; fim do campo
 	mov r8, r9
-	mov r10d, 10
-	mov r11d, ecx
+	mov r10d, 10						;divisor
+	mov r11d, ecx						;contador de digitos
 	digito:
 		test r11d, r11d
 		jz fim
@@ -503,10 +492,10 @@ numParaAscii endp
 preJogo proc
 	sub rsp, 28h
 	ciclo:
-		call desenharMatriz
-		call lerClique
-		call traduzirClique
-		call interacao
+		call desenharMatriz		;linha 652 do codigo
+		call lerClique			
+		call traduzirClique		;linha 705 do codigo
+		call interacao			;devolve tres valores: 0 = continua, 1 = iniciar, 2 = sair (linha 739 do codigo)
 
 		cmp eax, 1
 		je iniciarJogo
@@ -588,6 +577,8 @@ novaGeracao proc
 	PROLOG
 	xor r14d, r14d						; celulas vivas na nova geracao
 	xor r12d, r12d						; linha
+	lea r8, matrizAtual
+	lea r9, matrizProx
 	nl_linhas:
 		xor r13d, r13d					; coluna
 	nl_colunas:
@@ -600,18 +591,17 @@ novaGeracao proc
 		or eax, edi
 		jz prox_dx						; (0,0) e a propria celula
 		mov eax, r12d
-		add eax, esi					; linha do vizinho
+		add eax, esi					; linha do vizinho = linha + dy
 		cmp eax, LINHAS
-		jae prox_dx						; unsigned: apanha tambem o negativo
+		jae prox_dx						;Unsigned: apanha tambem o negativo, o que é bom, porque fora do tabuleiro = morto
 		mov edx, r13d
 		add edx, edi					; coluna do vizinho
 		cmp edx, COLUNAS
 		jae prox_dx
-		imul eax, eax, COLUNAS
-		add eax, edx
-		lea r8, matrizAtual
+		imul eax, eax, COLUNAS			;indice = Y*COLUNAS + X
+		add eax, edx					; 1 = vizinho vivo, 0 = vizinho morto
 		movzx ecx, byte ptr [r8+rax]
-		add ebx, ecx
+		add ebx, ecx					; numero de vizinhos vivos
 	prox_dx:
 		inc edi
 		cmp edi, 1
@@ -620,10 +610,9 @@ novaGeracao proc
 		cmp esi, 1
 		jle dy_loop
 
-		mov eax, r12d					; indice da celula
-		imul eax, eax, COLUNAS
-		add eax, r13d
-		lea r8, matrizAtual
+		mov eax, r12d					;linha (Y) da celula
+		imul eax, eax, COLUNAS			;indice = Y*COLUNAS + X
+		add eax, r13d					; coluna (X) da celula -> rax = indice da celula
 		xor ecx, ecx					; ECX = estado novo (0 = morta)
 		cmp byte ptr [r8+rax], 0
 		jne esta_viva
@@ -639,9 +628,8 @@ novaGeracao proc
 	sobrevive:
 		mov ecx, 1
 	gravar:
-		lea r9, matrizProx
-		mov [r9+rax], cl
-		add r14d, ecx
+		mov [r9+rax], cl				; grava o estado novo na matrizProx
+		add r14d, ecx					; conta celulas vivas na nova geracao
 		inc r13d
 		cmp r13d, COLUNAS
 		jb nl_colunas
@@ -672,28 +660,30 @@ desenharMatriz proc
 	call copiaStr
 	mov eax, geracao
 	mov ecx, 3
-	call numParaAscii
+	call numParaAscii					;escreve geracao com 3 digitos
 
 	lea rsi, strCel
 	call copiaStr
 	mov eax, celulas
 	mov ecx, 4
-	call numParaAscii
+	call numParaAscii					;escreve celulas com 4 digitos
 
 	lea rsi, strBotoes
 	call copiaStr
-
+;=======================================================================================
+;Tabuleiro de jogo: '.' = celula morta, 'o' = celula viva, CRLF no fim de cada linha
+;=======================================================================================
 	lea rsi, matrizAtual
 	mov r12d, LINHAS
 	loop_linhas:
 		mov r13d, COLUNAS
 		loop_colunas:
 			mov al, '.'
-			cmp byte ptr [rsi], 0
+			cmp byte ptr [rsi], 0		; se o byte é != 0, a celula está viva
 			je morta
 			mov al, 'o'
 		morta:
-			mov [rdi], al
+			mov [rdi], al				; escreve o caracter no buffer
 			inc rdi
 			inc rsi
 			dec r13d
@@ -706,7 +696,7 @@ desenharMatriz proc
 
 	lea rdx, bufEcra
 	mov r8, rdi
-	sub r8, rdx							; numero de bytes a escrever
+	sub r8, rdx							;numero de bytes a escrever (posicao final[r8] - posicao inicial[rdx])
 	call escreveBuf
 	EPILOG
 desenharMatriz endp
@@ -754,8 +744,8 @@ interacao proc
 	cmp eax, -3
 	je ignorar
 
-	lea r8, matrizAtual
-	xor byte ptr [r8+rax], 1			; inverte a celula
+	lea r8, matrizAtual				; aponta direitamente para a celula clicada
+	xor byte ptr [r8+rax], 1			; inverte a celula, se estava viva passa a morta e vice-versa
 	mov geracao, 0					; alterou celulas: reinicia as geracoes
 	cmp byte ptr [r8+rax], 1
 	je celulaViva
