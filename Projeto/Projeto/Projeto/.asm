@@ -880,13 +880,13 @@ registarLog proc
 	call abreFicheiro
 	cmp rax, -1
 	je fim
-	mov rbx, rax
-	mov rcx, rbx
+	mov rbx, rax						;guarda handle para fechar depois
+	mov rcx, rbx						;1º arg: de escreveficheiro
 	lea rdx, logBuf
 	mov r8, r12
 	sub r8, rdx							; bytes a escrever
-	call escreveFicheiro
-	mov rcx, rbx
+	call escreveFicheiro				
+	mov rcx, rbx						;1º arg: de closehandle
 	call CloseHandle
 	fim:
 	EPILOG
@@ -963,7 +963,7 @@ atualizaTop5 proc
 	PROLOG
 	call montaRegisto
 
-	xor r12d, r12d						; r12 = n de registos existentes
+	xor r12d, r12d						; r12 = n de registos existentes no ficheiro
 	lea rcx, nomeTop5
 	mov edx, 80000000h					; GENERIC_READ
 	mov r8d, 3							; OPEN_EXISTING
@@ -980,14 +980,13 @@ atualizaTop5 proc
 	mov eax, lidosF
 	xor edx, edx
 	mov ecx, REG_LEN
-	div ecx
+	div ecx								; EAX = quociente = nº de registos completos
 	mov r12d, eax						; registos completos lidos
 	fecha_leitura:
-	mov rcx, rbx
+		mov rcx, rbx
 	call CloseHandle
 	sem_ficheiro:
-
-	xor r13d, r13d						; r13 = posicao de insercao
+		xor r13d, r13d						; r13 = posicao de insercao
 	procura:
 		cmp r13d, r12d
 		jae achou
@@ -1004,18 +1003,17 @@ atualizaTop5 proc
 		inc r13d
 		jmp procura
 	achou:
-	cmp r13d, TOP_MAX
+		cmp r13d, TOP_MAX
 	jae fim								; nao entra no Top 5
 
-	mov r14d, r12d						; r14 = novo numero de registos
+	mov r14d, r12d						; r14 = novo numero de registos (max 5)
 	inc r14d
 	cmp r14d, TOP_MAX
 	jbe tamanho_ok
 	mov r14d, TOP_MAX
 	tamanho_ok:
-
-	mov r15d, r14d
-	dec r15d
+		mov r15d, r14d
+		dec r15d
 	desloca:							; empurra os registos para baixo
 		cmp r15d, r13d
 		jbe insere
@@ -1029,13 +1027,13 @@ atualizaTop5 proc
 		dec r15d
 		jmp desloca
 	insere:
-	mov eax, r13d
-	imul eax, eax, REG_LEN
-	lea rdi, top5Buf
-	add rdi, rax
-	lea rsi, recNovo
-	mov ecx, REG_LEN
-	rep movsb
+		mov eax, r13d
+		imul eax, eax, REG_LEN
+		lea rdi, top5Buf
+		add rdi, rax
+		lea rsi, recNovo
+		mov ecx, REG_LEN
+		rep movsb
 
 	lea rcx, nomeTop5
 	mov edx, 40000000h					; GENERIC_WRITE
